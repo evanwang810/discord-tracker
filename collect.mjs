@@ -19,7 +19,7 @@ export async function collect() {
 }
 
 // Loop mode (used by GitHub Actions): node collect.mjs --loop <minutes>
-// Polls every minute for the given duration and commits data.csv every 10 minutes.
+// Polls every intervalSeconds for the given duration and commits data.csv every 2 minutes.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const li = process.argv.indexOf("--loop");
   if (li === -1) await collect();
@@ -33,12 +33,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       sh("git pull --rebase -X theirs");
       sh("git push");
     };
-    let n = 0;
+    let lastPush = Date.now();
     while (Date.now() < end) {
       const t = Date.now();
       try { await collect(); } catch (e) { console.error(e.message); }
-      if (++n % 10 === 0) push();
-      await new Promise((r) => setTimeout(r, Math.max(1000, 60_000 - (Date.now() - t))));
+      if (Date.now() - lastPush > 120_000) { push(); lastPush = Date.now(); }
+      await new Promise((r) => setTimeout(r, Math.max(1000, config.intervalSeconds * 1000 - (Date.now() - t))));
     }
     push();
   }

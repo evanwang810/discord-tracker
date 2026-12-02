@@ -6,7 +6,7 @@ import { collect, config, CSV } from "./collect.mjs";
 const tick = () => collect().catch((e) => console.error("collect failed:", e.message));
 const PORT = process.env.PORT || 3917;
 await tick();
-setInterval(tick, config.intervalMinutes * 60_000);
+setInterval(tick, config.intervalSeconds * 1000);
 
 createServer((req, res) => {
   if (req.url.startsWith("/data.csv")) {
