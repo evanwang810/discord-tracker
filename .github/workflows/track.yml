@@ -1,0 +1,22 @@
+name: track-discord
+on:
+  schedule:
+    - cron: "0 */6 * * *"   # restarts itself every 6 hours
+  workflow_dispatch:
+concurrency:
+  group: track
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  track:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          git config user.name "tracker-bot"
+          git config user.email "bot@users.noreply.github.com"
+      - run: node collect.mjs --loop 350

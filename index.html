@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Discord Server Tracker</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --text:#e8eaf0; --mut:#8b92a5; --blue:#5865f2; --green:#3ba55d; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,sans-serif; padding:24px; }
+  main { max-width:960px; margin:0 auto; }
+  h1 { font-size:20px; margin:0 0 16px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin-bottom:16px; }
+  .card { background:var(--card); border-radius:10px; padding:16px; }
+  .label { color:var(--mut); font-size:13px; }
+  .big { font-size:32px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .delta { font-size:13px; color:var(--mut); }
+  canvas { width:100%; height:220px; display:block; }
+  .range { display:flex; gap:6px; margin:0 0 12px; }
+  button { background:var(--card); color:var(--mut); border:1px solid #2a2f3a; border-radius:6px; padding:4px 12px; cursor:pointer; }
+  button.on { color:var(--text); border-color:var(--blue); }
+  #status { color:var(--mut); font-size:13px; margin-top:12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Discord Server Tracker</h1>
+  <div class="stats">
+    <div class="card"><div class="label">Members</div><div class="big" id="m">–</div><div class="delta" id="md"></div></div>
+    <div class="card"><div class="label">Online now</div><div class="big" id="o" style="color:var(--green)">–</div><div class="delta" id="od"></div></div>
+    <div class="card"><div class="label">Online %</div><div class="big" id="p">–</div><div class="delta" id="n"></div></div>
+  </div>
+  <div class="range" id="range"></div>
+  <div class="card" style="margin-bottom:12px"><div class="label">Members</div><canvas id="c1"></canvas></div>
+  <div class="card"><div class="label">Online</div><canvas id="c2"></canvas></div>
+  <div id="status"></div>
+</main>
+<script>
+const RANGES = { "6h":6, "24h":24, "7d":168, "30d":720, "All":Infinity };
+let rows = [], hours = 24;
+
+const rangeEl = document.getElementById("range");
+for (const k in RANGES) {
+  const b = document.createElement("button");
+  b.textContent = k; b.className = RANGES[k] === hours ? "on" : "";
+  b.onclick = () => { hours = RANGES[k]; [...rangeEl.children].forEach(x => x.className = x === b ? "on" : ""); draw(); };
+  rangeEl.append(b);
+}
+
+async function load() {
+  try {
+    const txt = await (await fetch("data.csv?" + Date.now(), { cache: "no-store" })).text();
+    rows = txt.trim().split("\n").slice(1).filter(Boolean).map(l => {
+      const [t, m, o] = l.split(",");
+      return { t: new Date(t).getTime(), m: +m, o: +o };
+    });
+    draw();
+  } catch (e) { document.getElementById("status").textContent = "Could not load data.csv"; }
+}
+
+function fmt(n) { return n.toLocaleString(); }
+function delta(el, vals) {
+  const d = vals.at(-1) - vals[0];
+  el.textContent = vals.length > 1 ? `${d >= 0 ? "+" : ""}${fmt(d)} in this range` : "";
+}
+
+function draw() {
+  if (!rows.length) { document.getElementById("status").textContent = "No data yet."; return; }
+  const cut = Date.now() - hours * 3600e3;
+  const v = rows.filter(r => r.t >= cut);
+  const view = v.length ? v : rows.slice(-1);
+  const last = rows.at(-1);
+  m.textContent = fmt(last.m); o.textContent = fmt(last.o);
+  p.textContent = (100 * last.o / last.m).toFixed(1) + "%";
+  delta(md, view.map(r => r.m)); delta(od, view.map(r => r.o));
+  n.textContent = `${rows.length} data points`;
+  document.getElementById("status").textContent = "Last updated " + new Date(last.t).toLocaleString() + " · refreshes every minute";
+  chart(c1, view.map(r => [r.t, r.m]), "#5865f2");
+  chart(c2, view.map(r => [r.t, r.o]), "#3ba55d");
+}
+
+function chart(cv, pts, color) {
+  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const L = 52, R = 8, T = 10, B = 22;
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (y0 === y1) { y0 -= 1; y1 += 1; }
+  const pad = (y1 - y0) * 0.1; y0 -= pad; y1 += pad;
+  if (x0 === x1) x1 = x0 + 1;
+  const X = t => L + (t - x0) / (x1 - x0) * (W - L - R);
+  const Y = y => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+  g.font = "11px system-ui"; g.fillStyle = "#8b92a5"; g.strokeStyle = "#262b36"; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = y0 + (y1 - y0) * i / 4, py = Y(y);
+    g.beginPath(); g.moveTo(L, py); g.lineTo(W - R, py); g.stroke();
+    g.textAlign = "right"; g.fillText(fmt(Math.round(y)), L - 6, py + 4);
+  }
+  g.textAlign = "center";
+  for (let i = 0; i <= 3; i++) {
+    const t = x0 + (x1 - x0) * i / 3, d = new Date(t);
+    const label = (x1 - x0) > 864e5 ? d.toLocaleDateString([], { month: "short", day: "numeric" })
+                                    : d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    g.fillText(label, Math.min(Math.max(X(t), L + 20), W - R - 20), H - 6);
+  }
+  g.strokeStyle = color; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath();
+  pts.forEach(([t, y], i) => i ? g.lineTo(X(t), Y(y)) : g.moveTo(X(t), Y(y)));
+  g.stroke();
+}
+
+addEventListener("resize", draw);
+load(); setInterval(load, 60000);
+</script>
+</body>
+</html>
