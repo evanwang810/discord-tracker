@@ -1,13 +1,14 @@
 name: track-discord
 on:
   schedule:
-    - cron: "0 */6 * * *"   # restarts itself every 6 hours
+    - cron: "0 */6 * * *"   # backup only; each run starts the next one itself
   workflow_dispatch:
 concurrency:
   group: track
   cancel-in-progress: false
 permissions:
   contents: write
+  actions: write
 jobs:
   track:
     runs-on: ubuntu-latest
@@ -20,3 +21,7 @@ jobs:
           git config user.name "tracker-bot"
           git config user.email "bot@users.noreply.github.com"
       - run: node collect.mjs --loop 350
+      - name: Start the next run
+        run: gh workflow run track.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
